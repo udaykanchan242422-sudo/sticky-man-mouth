@@ -364,13 +364,16 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
   // FILE PICKERS (VOICE, SONG, BG PHOTO, CHAR PHOTO, PIP PHOTO)
   // =========================================================
   Future<void> _pickVoiceAudio() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.audio, withData: kIsWeb);
-    if (res == null || res.files.isEmpty) return;
+    final PlatformFile? f = await FilePicker.pickFile(type: FileType.audio);
+    if (f == null) return;
     await _pausePlayback();
-    final f = res.files.single;
+    Uint8List? webBytes;
+    if (kIsWeb) {
+      webBytes = await f.readAsBytes();
+    }
     setState(() {
       _voicePath = f.path;
-      _voiceBytes = f.bytes;
+      _voiceBytes = webBytes;
       _voiceName = f.name;
       _currentTime = 0.0;
     });
@@ -383,47 +386,55 @@ class _StudioHomeScreenState extends State<StudioHomeScreen> {
   }
 
   Future<void> _pickSongAudio() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.audio, withData: kIsWeb);
-    if (res == null || res.files.isEmpty) return;
-    final f = res.files.single;
+    final PlatformFile? f = await FilePicker.pickFile(type: FileType.audio);
+    if (f == null) return;
+    Uint8List? webBytes;
+    if (kIsWeb) {
+      webBytes = await f.readAsBytes();
+    }
     setState(() {
       _songPath = f.path;
-      _songBytes = f.bytes;
+      _songBytes = webBytes;
       _songName = f.name;
     });
     _toast('Song / BGM added: ${f.name}');
   }
 
   Future<void> _pickBgPhoto() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
-    if (res == null || res.files.isEmpty || res.files.single.bytes == null) return;
+    final PlatformFile? f = await FilePicker.pickFile(type: FileType.image);
+    if (f == null) return;
+    final bytes = await f.readAsBytes();
+    if (bytes.isEmpty) return;
     setState(() {
-      _bgPhotoBytes = res.files.single.bytes;
-      _bgPhotoName = res.files.single.name;
+      _bgPhotoBytes = bytes;
+      _bgPhotoName = f.name;
     });
     _toast('Background photo set!');
   }
 
   Future<void> _pickCustomCharPhoto() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
-    if (res == null || res.files.isEmpty || res.files.single.bytes == null) return;
+    final PlatformFile? f = await FilePicker.pickFile(type: FileType.image);
+    if (f == null) return;
+    final bytes = await f.readAsBytes();
+    if (bytes.isEmpty) return;
     setState(() {
-      _customCharBytes = res.files.single.bytes;
+      _customCharBytes = bytes;
       _charMode = CharMode.customPhoto;
     });
     _toast('Custom character photo loaded!');
   }
 
   Future<void> _pickPipPhoto({bool asSticker = false}) async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
-    if (res == null || res.files.isEmpty || res.files.single.bytes == null) return;
-    final f = res.files.single;
+    final PlatformFile? f = await FilePicker.pickFile(type: FileType.image);
+    if (f == null) return;
+    final bytes = await f.readAsBytes();
+    if (bytes.isEmpty) return;
     _addOverlay(
       StageOverlay(
         id: 'ov_${_nextOvId++}',
         kind: OverlayKind.photo,
         name: '${asSticker ? '⭐' : '🖼️'} ${f.name}',
-        imageBytes: f.bytes,
+        imageBytes: bytes,
         pos: Offset(asSticker ? 0.78 : 0.25, 0.30),
         size: asSticker ? 22 : 32,
         radius: asSticker ? 0 : 10,
