@@ -3,7 +3,7 @@
 StickCut Studio v4 Native Android Injector:
 1. Lock-screen visible Android Foreground Service (IMPORTANCE_DEFAULT silent + VISIBILITY_PUBLIC + PARTIAL_WAKE_LOCK)
 2. Universal Hardware H.264 MediaCodec Surface Encoder (COLOR_FormatSurface -> works on ALL Qualcomm/MediaTek/Exynos phones!)
-3. Built-in MediaExtractor + MediaMuxer Audio Track Muxing + MediaStore Movies/StickCutStudio/ saving (instant Gallery visibility)
+3. Real-Time Interleaved MediaExtractor + MediaMuxer Audio Track Muxing (2+ hour safe!) + MediaStore Movies/StickCutStudio/ saving
 """
 import os
 import glob
@@ -233,6 +233,9 @@ class MainActivity : FlutterActivity() {{
     private var audioExtractor: MediaExtractor? = null
     private var outFileName: String = "stickcut_video.mp4"
     private var reusableBitmap: Bitmap? = null
+    private var audioEos = false
+    private val audioBuf: ByteBuffer = ByteBuffer.allocate(256 * 1024)
+    private val audioInfo = MediaCodec.BufferInfo()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
         super.configureFlutterEngine(flutterEngine)
@@ -293,6 +296,7 @@ class MainActivity : FlutterActivity() {{
                         encFps = call.argument<Int>("fps") ?: 24
                         frameDurationUs = (1_000_000L / encFps.coerceAtLeast(1))
                         encodedFrameCount = 0L
+                        audioEos = false
                         val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
                         outFileName = call.argument<String>("fileName") ?: "stickcut_video.mp4"
                         val audioBytes = call.argument<ByteArray>("audioBytes")
@@ -409,6 +413,7 @@ class MainActivity : FlutterActivity() {{
                         outBuf.position(info.offset)
                         outBuf.limit(info.offset + info.size)
                         mx.writeSampleData(videoTrackIndex, outBuf, info)
+                        muxAudioUpTo(info.presentationTimeUs)
                     }}
                 }}
                 enc.releaseOutputBuffer(outIdx, false)
@@ -417,26 +422,33 @@ class MainActivity : FlutterActivity() {{
         }}
     }}
 
-    private fun muxAudioTrack(maxDurUs: Long) {{
+    private fun muxAudioUpTo(targetPtsUs: Long) {{
         val ext = audioExtractor ?: return
         val mx = muxer ?: return
-        if (!muxerStarted || audioTrackIndex < 0) return
+        if (!muxerStarted || audioTrackIndex < 0 || audioEos) return
         try {{
-            val buf = ByteBuffer.allocate(256 * 1024)
-            val info = MediaCodec.BufferInfo()
             while (true) {{
-                val sampleSize = ext.readSampleData(buf, 0)
-                if (sampleSize < 0) break
                 val pts = ext.sampleTime
-                if (pts > maxDurUs) break
-                info.offset = 0
-                info.size = sampleSize
-                info.presentationTimeUs = pts
-                info.flags = ext.sampleFlags
-                mx.writeSampleData(audioTrackIndex, buf, info)
-                ext.advance()
+                if (pts < 0 || pts > targetPtsUs) break
+                audioBuf.clear()
+                val sampleSize = ext.readSampleData(audioBuf, 0)
+                if (sampleSize < 0) {{
+                    audioEos = true
+                    break
+                }}
+                audioInfo.offset = 0
+                audioInfo.size = sampleSize
+                audioInfo.presentationTimeUs = pts
+                audioInfo.flags = ext.sampleFlags
+                mx.writeSampleData(audioTrackIndex, audioBuf, audioInfo)
+                if (!ext.advance()) {{
+                    audioEos = true
+                    break
+                }}
             }}
-        }} catch (_: Exception) {{}}
+        }} catch (_: Exception) {{
+            audioEos = true
+        }}
     }}
 
     private fun cleanupEncoder() {{
@@ -453,7 +465,7 @@ class MainActivity : FlutterActivity() {{
     private fun finishAndSaveMp4(): String {{
         val maxDurUs = encodedFrameCount * frameDurationUs
         try {{ drainEncoder(true) }} catch (_: Exception) {{}}
-        muxAudioTrack(maxDurUs)
+        muxAudioUpTo(maxDurUs)
         cleanupEncoder()
 
         val src = tempMp4File ?: return ""
