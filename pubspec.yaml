@@ -1,7 +1,7 @@
 name: stickcut_studio
-description: Pro InShot/CapCut-style Talking Character Video Studio (Android, iOS, Windows, Web).
+description: StickCut Studio v3 - Pro Anime & Talking Character Video Editor with Groq AI Director, Dual-Track Audio Mixer, 60 FPS & Android Background Foreground Export.
 publish_to: 'none'
-version: 2.0.0+2
+version: 3.0.0+3
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -12,6 +12,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   file_picker: ^13.6.1
   audioplayers: ^6.1.0
+  http: ^1.7.0
 
 dev_dependencies:
   flutter_test:
@@ -21,4 +22,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/anime_boss.png
     - assets/boss_character.png
