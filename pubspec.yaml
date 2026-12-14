@@ -1,7 +1,7 @@
 name: stickcut_studio
-description: StickCut Studio v3 - Pro Anime & Talking Character Video Editor with Groq AI Director, Dual-Track Audio Mixer, 60 FPS & Android Background Foreground Export.
+description: StickCut Studio v4 - Full Pro Anime & Talking Character Video Editor with Hardware Surface MP4 Export, Lock-Screen Foreground Notification, BG Blur/Dim/Zoom, Templates, Filters, PIP Photos, Stickers & Groq AI Director.
 publish_to: 'none'
-version: 3.0.0+3
+version: 4.0.0+4
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
