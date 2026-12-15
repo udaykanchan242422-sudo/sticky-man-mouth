@@ -22,7 +22,7 @@ class StickCutStudioApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'StickCut Studio v4',
+      title: 'StickCut Studio v5.1',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF0B0D14),
@@ -601,7 +601,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
       _exportCancelled = false;
       _exportPct = 1;
       _exportSavedPath = '';
-      _exportStatus = 'Starting Hardware MP4 Export ($fps FPS)...';
+      _exportStatus = 'Mixing Voice + Song (MP3 -> AAC)...';
       _exportEta = '--';
       _bgServiceActiveBadge = false;
     });
@@ -632,6 +632,12 @@ class _StudioHomePageState extends State<StudioHomePage> {
         'bitrate': bitrate,
         'fileName': fileName,
         'audioBytes': _voiceBytes,
+        'songBytes': _songBytes,
+        'voiceVol': _voiceMuted ? 0.0 : _voiceVol,
+        'songVol': _songMuted ? 0.0 : _songVol,
+        'songLoop': _songLoop,
+        'autoDuck': _songAutoDuck,
+        'durationSec': _duration,
       });
 
       final t0 = DateTime.now();
@@ -1001,7 +1007,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('StickCut Studio v4', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                const Text('StickCut Studio v5.1', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                 Text('$_aspectRatioKey • ${_exportQuality}p • $_exportFps FPS', style: const TextStyle(fontSize: 10, color: Colors.white54)),
               ],
             ),
