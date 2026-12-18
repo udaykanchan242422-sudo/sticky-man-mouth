@@ -214,10 +214,12 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 class MainActivity : FlutterActivity() {{
     private val CHANNEL = "stickcut.studio/bg_export"
+    private val exportExecutor = Executors.newSingleThreadExecutor()
 
     private var encoder: MediaCodec? = null
     private var inputSurface: Surface? = null
@@ -295,15 +297,11 @@ class MainActivity : FlutterActivity() {{
                         result.success(true)
                     }}
                     "initMp4Encoder" -> {{
-                        cleanupEncoder()
-                        encWidth = ((call.argument<Int>("width") ?: 1280) / 2) * 2
-                        encHeight = ((call.argument<Int>("height") ?: 720) / 2) * 2
-                        encFps = call.argument<Int>("fps") ?: 24
-                        frameDurationUs = (1_000_000L / encFps.coerceAtLeast(1))
-                        encodedFrameCount = 0L
-                        audioEos = false
+                        val reqWidth = ((call.argument<Int>("width") ?: 1280) / 2) * 2
+                        val reqHeight = ((call.argument<Int>("height") ?: 720) / 2) * 2
+                        val reqFps = call.argument<Int>("fps") ?: 24
                         val bitrate = call.argument<Int>("bitrate") ?: 4_000_000
-                        outFileName = call.argument<String>("fileName") ?: "stickcut_video.mp4"
+                        val reqFileName = call.argument<String>("fileName") ?: "stickcut_video.mp4"
                         val audioBytes = call.argument<ByteArray>("audioBytes")
                         val songBytes = call.argument<ByteArray>("songBytes")
                         val voiceVol = (call.argument<Double>("voiceVol") ?: 1.0).toFloat()
@@ -312,109 +310,137 @@ class MainActivity : FlutterActivity() {{
                         val autoDuck = call.argument<Boolean>("autoDuck") ?: true
                         val durationSec = call.argument<Double>("durationSec") ?: 15.0
 
-                        tempMp4File = File(cacheDir, outFileName)
-                        if (tempMp4File!!.exists()) tempMp4File!!.delete()
+                        exportExecutor.execute {{
+                            try {{
+                                cleanupEncoder()
+                                encWidth = reqWidth
+                                encHeight = reqHeight
+                                encFps = reqFps
+                                frameDurationUs = (1_000_000L / encFps.coerceAtLeast(1))
+                                encodedFrameCount = 0L
+                                audioEos = false
+                                outFileName = reqFileName
 
-                        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encWidth, encHeight)
-                        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                        format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                        format.setInteger(MediaFormat.KEY_FRAME_RATE, encFps)
-                        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                                tempMp4File = File(cacheDir, outFileName)
+                                if (tempMp4File!!.exists()) tempMp4File!!.delete()
 
-                        encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                        encoder!!.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                        inputSurface = encoder!!.createInputSurface()
-                        encoder!!.start()
+                                val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encWidth, encHeight)
+                                format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                                format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                                format.setInteger(MediaFormat.KEY_FRAME_RATE, encFps)
+                                format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
 
-                        muxer = MediaMuxer(tempMp4File!!.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                        videoTrackIndex = -1
-                        audioTrackIndex = -1
-                        muxerStarted = false
-                        reusableBitmap = Bitmap.createBitmap(encWidth, encHeight, Bitmap.Config.ARGB_8888)
+                                encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                                encoder!!.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                                inputSurface = encoder!!.createInputSurface()
+                                encoder!!.start()
 
-                        val hasVoice = audioBytes != null && audioBytes.isNotEmpty() && voiceVol > 0.001f
-                        val hasSong = songBytes != null && songBytes.isNotEmpty() && songVol > 0.001f
-                        audioSourceTrackIndex = -1
+                                muxer = MediaMuxer(tempMp4File!!.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                                videoTrackIndex = -1
+                                audioTrackIndex = -1
+                                muxerStarted = false
+                                reusableBitmap = Bitmap.createBitmap(encWidth, encHeight, Bitmap.Config.ARGB_8888)
 
-                        if (hasVoice || hasSong) {{
-                            // Always produce clean AAC-LC (.m4a) because Android MediaMuxer rejects raw MP3 (audio/mpeg) in MP4!
-                            var directAacReady = false
-                            if (hasVoice && !hasSong && abs(voiceVol - 1.0f) <= 0.02f) {{
-                                try {{
-                                    tempAudioFile = File(cacheDir, "stickcut_temp_audio.m4a")
-                                    FileOutputStream(tempAudioFile!!).use {{ it.write(audioBytes!!) }}
-                                    val ext = MediaExtractor()
-                                    ext.setDataSource(tempAudioFile!!.absolutePath)
-                                    for (i in 0 until ext.trackCount) {{
-                                        val tf = ext.getTrackFormat(i)
-                                        val mime = tf.getString(MediaFormat.KEY_MIME) ?: ""
-                                        if (mime.startsWith("audio/mp4a")) {{
-                                            ext.selectTrack(i)
-                                            audioExtractor = ext
-                                            audioSourceTrackIndex = i
-                                            directAacReady = true
-                                            break
+                                val hasVoice = audioBytes != null && audioBytes.isNotEmpty() && voiceVol > 0.001f
+                                val hasSong = songBytes != null && songBytes.isNotEmpty() && songVol > 0.001f
+                                audioSourceTrackIndex = -1
+
+                                if (hasVoice || hasSong) {{
+                                    var directAacReady = false
+                                    if (hasVoice && !hasSong && abs(voiceVol - 1.0f) <= 0.02f) {{
+                                        try {{
+                                            tempAudioFile = File(cacheDir, "stickcut_temp_audio.m4a")
+                                            FileOutputStream(tempAudioFile!!).use {{ it.write(audioBytes!!) }}
+                                            val ext = MediaExtractor()
+                                            ext.setDataSource(tempAudioFile!!.absolutePath)
+                                            for (i in 0 until ext.trackCount) {{
+                                                val tf = ext.getTrackFormat(i)
+                                                val mime = tf.getString(MediaFormat.KEY_MIME) ?: ""
+                                                if (mime.startsWith("audio/mp4a")) {{
+                                                    ext.selectTrack(i)
+                                                    audioExtractor = ext
+                                                    audioSourceTrackIndex = i
+                                                    directAacReady = true
+                                                    break
+                                                }}
+                                            }}
+                                            if (!directAacReady) ext.release()
+                                        }} catch (_: Exception) {{
+                                            try {{ audioExtractor?.release() }} catch (_: Exception) {{}}
+                                            audioExtractor = null
+                                            audioSourceTrackIndex = -1
                                         }}
                                     }}
-                                    if (!directAacReady) ext.release()
-                                }} catch (_: Exception) {{
-                                    try {{ audioExtractor?.release() }} catch (_: Exception) {{}}
-                                    audioExtractor = null
-                                    audioSourceTrackIndex = -1
-                                }}
-                            }}
 
-                            if (!directAacReady) {{
-                                val mixedFile = mixTracksToM4a(
-                                    if (hasVoice) audioBytes else null,
-                                    if (hasSong) songBytes else null,
-                                    voiceVol,
-                                    songVol,
-                                    songLoop,
-                                    autoDuck,
-                                    durationSec
-                                )
-                                if (mixedFile == null || !mixedFile.exists() || mixedFile.length() < 128) {{
-                                    throw RuntimeException("Audio mix/AAC conversion failed — check MP3 file.")
-                                }}
-                                tempMixedAudioFile = mixedFile
-                                val ext = MediaExtractor()
-                                ext.setDataSource(mixedFile.absolutePath)
-                                for (i in 0 until ext.trackCount) {{
-                                    val tf = ext.getTrackFormat(i)
-                                    val mime = tf.getString(MediaFormat.KEY_MIME) ?: ""
-                                    if (mime.startsWith("audio/mp4a")) {{
-                                        ext.selectTrack(i)
-                                        audioExtractor = ext
-                                        audioSourceTrackIndex = i
-                                        break
+                                    if (!directAacReady) {{
+                                        val mixedFile = mixTracksToM4a(
+                                            if (hasVoice) audioBytes else null,
+                                            if (hasSong) songBytes else null,
+                                            voiceVol,
+                                            songVol,
+                                            songLoop,
+                                            autoDuck,
+                                            durationSec
+                                        )
+                                        if (mixedFile == null || !mixedFile.exists() || mixedFile.length() < 128) {{
+                                            throw RuntimeException("Audio mix/AAC conversion failed — check MP3 file.")
+                                        }}
+                                        tempMixedAudioFile = mixedFile
+                                        val ext = MediaExtractor()
+                                        ext.setDataSource(mixedFile.absolutePath)
+                                        for (i in 0 until ext.trackCount) {{
+                                            val tf = ext.getTrackFormat(i)
+                                            val mime = tf.getString(MediaFormat.KEY_MIME) ?: ""
+                                            if (mime.startsWith("audio/mp4a")) {{
+                                                ext.selectTrack(i)
+                                                audioExtractor = ext
+                                                audioSourceTrackIndex = i
+                                                break
+                                            }}
+                                        }}
+                                        if (audioExtractor == null) {{
+                                            ext.release()
+                                            throw RuntimeException("AAC track not found after audio mixing.")
+                                        }}
                                     }}
                                 }}
-                                if (audioExtractor == null) {{
-                                    ext.release()
-                                    throw RuntimeException("AAC track not found after audio mixing.")
-                                }}
+
+                                val statusStr = if (audioExtractor != null) "AAC_READY" else "NO_AUDIO"
+                                runOnUiThread {{ result.success(statusStr) }}
+                            }} catch (e: Exception) {{
+                                cleanupEncoder()
+                                runOnUiThread {{ result.error("BG_EXPORT_ERR", e.message ?: "Init export error", null) }}
                             }}
                         }}
-
-                        result.success(if (audioExtractor != null) "AAC_READY" else "NO_AUDIO")
                     }}
                     "pushVideoFrame" -> {{
                         val rgba = call.argument<ByteArray>("rgba")
-                        val surface = inputSurface
-                        val bmp = reusableBitmap
-                        if (rgba != null && surface != null && bmp != null) {{
-                            bmp.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
-                            val canvas = surface.lockCanvas(null)
-                            canvas.drawBitmap(bmp, 0f, 0f, null)
-                            surface.unlockCanvasAndPost(canvas)
-                            drainEncoder(false)
+                        exportExecutor.execute {{
+                            try {{
+                                val surface = inputSurface
+                                val bmp = reusableBitmap
+                                if (rgba != null && surface != null && bmp != null) {{
+                                    bmp.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
+                                    val canvas = surface.lockCanvas(null)
+                                    canvas.drawBitmap(bmp, 0f, 0f, null)
+                                    surface.unlockCanvasAndPost(canvas)
+                                    drainEncoder(false)
+                                }}
+                                runOnUiThread {{ result.success(true) }}
+                            }} catch (e: Exception) {{
+                                runOnUiThread {{ result.error("BG_EXPORT_ERR", e.message ?: "Frame encode error", null) }}
+                            }}
                         }}
-                        result.success(true)
                     }}
                     "finishMp4Encoder" -> {{
-                        val savedPath = finishAndSaveMp4()
-                        result.success(savedPath)
+                        exportExecutor.execute {{
+                            try {{
+                                val savedPath = finishAndSaveMp4()
+                                runOnUiThread {{ result.success(savedPath) }}
+                            }} catch (e: Exception) {{
+                                runOnUiThread {{ result.error("BG_EXPORT_ERR", e.message ?: "Finish export error", null) }}
+                            }}
+                        }}
                     }}
                     else -> result.notImplemented()
                 }}

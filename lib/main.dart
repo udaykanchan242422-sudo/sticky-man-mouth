@@ -22,7 +22,7 @@ class StickCutStudioApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'StickCut Studio v5.1',
+      title: 'StickCut Studio v5.2',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF0B0D14),
@@ -1007,7 +1007,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('StickCut Studio v5.1', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                const Text('StickCut Studio v5.2', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                 Text('$_aspectRatioKey • ${_exportQuality}p • $_exportFps FPS', style: const TextStyle(fontSize: 10, color: Colors.white54)),
               ],
             ),
